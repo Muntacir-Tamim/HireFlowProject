@@ -14,10 +14,26 @@ export type ChatMessage = {
 export type ChatAudience = "guest" | "candidate" | "recruiter" | "interviewer";
 
 export const CHAT_SUGGESTIONS: Record<ChatAudience, string[]> = {
-  guest: ["Show me remote React jobs", "How do I apply for a job?", "What happens after I apply?"],
-  candidate: ["What is the status of my applications?", "Do I have any upcoming interviews?", "Which open jobs need React?"],
-  recruiter: ["Summarise our hiring pipeline", "Find candidates with React skills", "What interviews are coming up?"],
-  interviewer: ["What are my upcoming interviews?", "How do I submit an evaluation?", "Show open jobs"],
+  guest: [
+    "Show me remote React jobs",
+    "How do I apply for a job?",
+    "What happens after I apply?",
+  ],
+  candidate: [
+    "What is the status of my applications?",
+    "Do I have any upcoming interviews?",
+    "Which open jobs need React?",
+  ],
+  recruiter: [
+    "Summarise our hiring pipeline",
+    "Find candidates with React skills",
+    "What interviews are coming up?",
+  ],
+  interviewer: [
+    "What are my upcoming interviews?",
+    "How do I submit an evaluation?",
+    "Show open jobs",
+  ],
 };
 
 type SseMessage = { event: string; data: string };
@@ -37,7 +53,9 @@ function parseBlock(block: string): SseMessage | null {
 }
 
 // EventSource cannot be used because the chat endpoint is a POST.
-async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseMessage> {
+async function* readSse(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<SseMessage> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -45,7 +63,10 @@ async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseMes
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, "\n");
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(
+        /\r\n/g,
+        "\n",
+      );
       let boundary = buffer.indexOf("\n\n");
       while (boundary !== -1) {
         const message = parseBlock(buffer.slice(0, boundary));
@@ -69,9 +90,16 @@ export function useChat(signedIn: boolean) {
   const sessionIdRef = useRef<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
 
-  const updateMessage = useCallback((id: string, update: (message: ChatMessage) => ChatMessage) => {
-    setMessages((current) => current.map((message) => (message.id === id ? update(message) : message)));
-  }, []);
+  const updateMessage = useCallback(
+    (id: string, update: (message: ChatMessage) => ChatMessage) => {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === id ? update(message) : message,
+        ),
+      );
+    },
+    [],
+  );
 
   const send = useCallback(
     async (text: string) => {
@@ -82,7 +110,12 @@ export function useChat(signedIn: boolean) {
       setMessages((current) => [
         ...current,
         { id: createId(), role: "user", content: message, status: "done" },
-        { id: assistantId, role: "assistant", content: "", status: "streaming" },
+        {
+          id: assistantId,
+          role: "assistant",
+          content: "",
+          status: "streaming",
+        },
       ]);
 
       const controller = new AbortController();
@@ -90,15 +123,32 @@ export function useChat(signedIn: boolean) {
       setIsStreaming(true);
 
       const fail = (reason: string) =>
-        updateMessage(assistantId, (m) => ({ ...m, status: "error", content: m.content || reason }));
+        updateMessage(assistantId, (m) => ({
+          ...m,
+          status: "error",
+          content: m.content || reason,
+        }));
 
       try {
-        const response = await api.stream("/chat", { message, sessionId: sessionIdRef.current }, controller.signal, signedIn);
+        const response = await api.stream(
+          "/chat",
+          { message, sessionId: sessionIdRef.current },
+          controller.signal,
+          signedIn,
+        );
         let finished = false;
         for await (const event of readSse(response.body!)) {
-          const data = JSON.parse(event.data) as { sessionId?: string; text?: string; message?: string };
+          const data = JSON.parse(event.data) as {
+            sessionId?: string;
+            text?: string;
+            message?: string;
+          };
           if (event.event === "session") sessionIdRef.current = data.sessionId;
-          else if (event.event === "text") updateMessage(assistantId, (m) => ({ ...m, content: m.content + (data.text ?? "") }));
+          else if (event.event === "text")
+            updateMessage(assistantId, (m) => ({
+              ...m,
+              content: m.content + (data.text ?? ""),
+            }));
           else if (event.event === "error") {
             fail(data.message ?? "Chat is unavailable right now");
             finished = true;
@@ -109,10 +159,13 @@ export function useChat(signedIn: boolean) {
           }
         }
         if (!finished) fail("The answer was interrupted. Please try again.");
-        updateMessage(assistantId, (m) => (m.status === "streaming" ? { ...m, status: "done" } : m));
+        updateMessage(assistantId, (m) =>
+          m.status === "streaming" ? { ...m, status: "done" } : m,
+        );
       } catch (error) {
         // Stop button: keep what we already have.
-        if (controller.signal.aborted) updateMessage(assistantId, (m) => ({ ...m, status: "done" }));
+        if (controller.signal.aborted)
+          updateMessage(assistantId, (m) => ({ ...m, status: "done" }));
         else fail(getErrorMessage(error));
       } finally {
         if (abortRef.current === controller) {
